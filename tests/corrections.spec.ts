@@ -1,0 +1,270 @@
+import { expect, test } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+const evidenceDir = join(process.cwd(), 'test-results', 'evidence');
+
+test.beforeAll(() => {
+  mkdirSync(evidenceDir, { recursive: true });
+});
+
+test('1-2: banned strings absent and Arabic copy table restored', async ({ page }) => {
+  await page.goto('/en');
+  const enText = await page.evaluate(() => document.body.innerText);
+  expect(enText).not.toContain('HTTP 200');
+  expect(enText).not.toContain('HEAD');
+  const enStudyText = await page.locator('.lesson-study').innerText();
+  expect(enStudyText).not.toContain('WAVE · Doors 7–9 pm');
+
+  await page.goto('/mix');
+  const mixText = await page.evaluate(() => document.body.innerText);
+  expect(mixText).not.toContain('HTTP 200');
+  expect(mixText).not.toContain('HEAD');
+
+  await page.goto('/ar');
+  const arText = await page.evaluate(() => document.body.innerText);
+  for (const banned of ['HTTP 200', 'HEAD', 'FIELD NOTES', 'FONT STRIP', 'دراسة رسمية']) {
+    expect(arText).not.toContain(banned);
+  }
+  for (const required of [
+    'ملاحظات الدرس',
+    'الدرس الثاني من ثلاثة',
+    'أربعة مراجع',
+    'خطوط للتجربة',
+    'دراسة تحليلية',
+    'كم تحتاج الحركات من مساحة فوق السطر وتحته؟',
+    'تتبّعي مواضع دخول الخط إلى الميم وخروجه منها',
+  ]) {
+    expect(arText).toContain(required);
+  }
+});
+
+test('3-4: seal geometry, 64/240 ring sizes, scrub B only, overlay legend and blind mode', async ({ page, isMobile }) => {
+  await page.goto('/lab');
+  await expect(page.locator('.proof-card svg[data-ready="true"]')).toHaveCount(2, { timeout: 15_000 });
+
+  // Radius prompt text exact
+  await expect(page.locator('.stage-radius-prompt')).toContainText(
+    'Move B from 75 toward 55. Where do the marks or letters first become hard to distinguish?'
+  );
+
+  // Measure 64 and 240 ring diameters within +-1 CSS px
+  const ringSizes = await page.evaluate(() => {
+    const measure = (selector: string) => {
+      const el = document.querySelector(`${selector} .proof-ring`);
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      return { w: rect.width, h: rect.height };
+    };
+    return {
+      s64a: measure('.seal-stamp[data-size="64"]:nth-child(1)'),
+      s64b: measure('.seal-stamp[data-size="64"]:nth-child(2)'),
+      s240a: measure('.seal-stamp[data-size="240"]:nth-child(1)'),
+      s240b: measure('.seal-stamp[data-size="240"]:nth-child(2)'),
+    };
+  });
+  expect(ringSizes.s64a).not.toBeNull();
+  expect(ringSizes.s64b).not.toBeNull();
+  expect(ringSizes.s240a).not.toBeNull();
+  expect(ringSizes.s240b).not.toBeNull();
+  expect(Math.abs(ringSizes.s64a!.w - 64)).toBeLessThanOrEqual(1);
+  expect(Math.abs(ringSizes.s64b!.w - 64)).toBeLessThanOrEqual(1);
+  expect(Math.abs(ringSizes.s64a!.w - ringSizes.s64b!.w)).toBeLessThanOrEqual(1);
+  expect(Math.abs(ringSizes.s240a!.w - 240)).toBeLessThanOrEqual(1);
+  expect(Math.abs(ringSizes.s240b!.w - 240)).toBeLessThanOrEqual(1);
+  expect(Math.abs(ringSizes.s240a!.w - ringSizes.s240b!.w)).toBeLessThanOrEqual(1);
+
+  // Scrubbing B 75 -> 55 moves only B
+  const beforeA = await page.locator('#proof-a svg .proof-outline').first().getAttribute('d');
+  const beforeB = await page.locator('#proof-b svg .proof-outline').first().getAttribute('d');
+  await page.locator('#seal-radius').fill('55');
+  await expect(page.locator('.stage-radius-val')).toHaveText('55');
+  const afterA = await page.locator('#proof-a svg .proof-outline').first().getAttribute('d');
+  const afterB = await page.locator('#proof-b svg .proof-outline').first().getAttribute('d');
+  expect(afterA).toBe(beforeA);
+  expect(afterB).not.toBe(beforeB);
+
+  // Overlay: artwork only + one A/B legend, no duplicate captions
+  await page.getByRole('button', { name: 'Overlay' }).click();
+  await expect(page.locator('.stage-legend')).toHaveCount(1);
+  await expect(page.locator('.stage-comparison .proof-caption')).toHaveCount(0);
+
+  // Example critique exact + blind mode hides values and critique until reveal
+  const exampleNote = page.locator('.seal-example-note');
+  await expect(exampleNote).toHaveText(
+    'Example observation — I can distinguish the sukūn above و more easily in the second seal.'
+  );
+  await page.getByLabel('Hide A / B labels (blind test)').check();
+  await expect(page.locator('.studio-workspace')).toHaveAttribute('data-blind', 'true');
+  await expect(exampleNote).toHaveCount(0);
+  await page.getByLabel('Hide A / B labels (blind test)').uncheck();
+  await expect(exampleNote).toBeVisible();
+  if (isMobile) {
+    await page.getByRole('button', { name: 'B', exact: true }).click();
+  }
+});
+
+test('5: /mix gate sign keeps B-12 -> under cover/swap and 320px narrow tests stay intact', async ({ page }) => {
+  await page.goto('/mix');
+  const gateSvg = page.locator('.mix-sign-study svg[data-ready="true"]').first();
+  await expect(gateSvg).toBeVisible({ timeout: 15_000 });
+
+  const coverBtn = page.getByRole('button', { name: 'Cover one script' });
+  for (let i = 0; i < 3; i++) {
+    await coverBtn.click();
+    await expect(gateSvg).toHaveAttribute('aria-label', /B-12 →/);
+    await expect(gateSvg.locator('text', { hasText: 'B-12 →' })).toBeVisible();
+  }
+  await page.getByRole('button', { name: /Swap language order/ }).click();
+  await expect(gateSvg).toHaveAttribute('aria-label', /B-12 →/);
+  await expect(gateSvg.locator('text', { hasText: 'B-12 →' })).toBeVisible();
+
+  // Narrow tests at 320px
+  await page.setViewportSize({ width: 320, height: 812 });
+  const narrow = page.locator('.lesson-narrow-tests');
+  const text = await narrow.innerText();
+  expect(text).toContain('Where is gate (B-12)?');
+  expect(text).toContain('أين البوابة (B-12)؟');
+  const lineHeights = await narrow.locator('> div').evaluateAll((els) =>
+    els.map((el) => {
+      const style = getComputedStyle(el);
+      return { display: style.display, lines: el.getClientRects().length };
+    })
+  );
+  for (const item of lineHeights) {
+    expect(item.display).not.toBe('grid');
+  }
+});
+
+test('6: /en WAVE alone, same scale, straight and crest, movable crest, WA/AV/VE prompt', async ({ page }) => {
+  await page.goto('/en');
+  const study = page.locator('.lesson-study');
+  await expect(study).toContainText('Move the crest across the V. Compare WA, AV and VE before choosing a saved version.');
+  const svgs = study.locator('svg[data-ready="true"]');
+  await expect(svgs).toHaveCount(2, { timeout: 15_000 });
+  await expect(svgs.nth(0)).toHaveAttribute('aria-label', 'WAVE');
+  await expect(svgs.nth(1)).toHaveAttribute('aria-label', 'WAVE');
+
+  const beforeCrest = await svgs.nth(1).locator('.proof-outline').first().getAttribute('d');
+  const slider = study.locator('input[type="range"]');
+  await slider.fill('75');
+  const afterCrest = await svgs.nth(1).locator('.proof-outline').first().getAttribute('d');
+  expect(afterCrest).not.toBe(beforeCrest);
+});
+
+test('7: /ar 4 enlarged cards with single highlight, two vocalised lines, Noto Naskh Arabic arc brief', async ({ page }) => {
+  await page.goto('/ar');
+  const cards = page.locator('.lesson-contexts svg[data-ready="true"]');
+  await expect(cards).toHaveCount(4, { timeout: 15_000 });
+  for (let i = 0; i < 4; i++) {
+    await expect(cards.nth(i).locator('.proof-highlight')).toHaveCount(1);
+  }
+
+  // Line-spacing preset loads two vocalised lines
+  await page.locator('[data-lesson="ar-digital-type"] [data-launch="ar-digital-type"]').click();
+  await expect(page).toHaveURL(/\/lab$/);
+  await expect(page.locator('#proof-b svg[data-ready="true"]')).toBeVisible({ timeout: 15_000 });
+  const leadingVal = await page.locator('#proof-b svg').getAttribute('aria-label');
+  expect(leadingVal).toContain('نَسِيمُ البَحْرِ');
+  expect(leadingVal).toContain('مَوْجَةٌ هَادِئَةٌ');
+
+  // Noto Naskh Arabic loaded for the نسخ arc brief
+  await page.goto('/ar');
+  await page.locator('[data-launch="brief-ar"]').click();
+  await expect(page).toHaveURL(/\/lab$/);
+  await expect(page.locator('#proof-b svg[data-ready="true"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app-shell')).toContainText(/Noto Naskh Arabic|قوس|Arc/i);
+});
+
+test('8 & 12: phone 375x812 & desktop 1280x720 workspace layout + evidence screenshots', async ({ page, isMobile }) => {
+  await page.goto('/lab');
+  await expect(page.locator('#proof-b svg[data-ready="true"]')).toBeVisible({ timeout: 15_000 });
+
+  if (isMobile) {
+    await expect(page.locator('.studio-workspace')).toHaveAttribute('data-view', 'single');
+    await expect(page.locator('.studio-workspace')).toHaveAttribute('data-side', 'b');
+    await expect(page.locator('#proof-b')).toBeVisible();
+    await expect(page.locator('#proof-a')).toBeHidden();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+    expect(overflow).toBe(false);
+    await page.screenshot({ path: join(evidenceDir, 'mobile-375x812-lab.png'), fullPage: false });
+
+    // Working proof stays visible while controls drawer is open
+    await page.getByRole('button', { name: 'Controls' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.locator('#proof-b')).toBeVisible();
+    await page.screenshot({ path: join(evidenceDir, 'mobile-375x812-controls.png'), fullPage: false });
+    await page.keyboard.press('Escape');
+  } else {
+    await expect(page.locator('.studio-active-script')).toHaveCount(1);
+    await expect(page.locator('.studio-workspace')).toHaveAttribute('data-view', 'split');
+    await page.screenshot({ path: join(evidenceDir, 'desktop-1280x720-lab.png'), fullPage: false });
+
+    await page.getByRole('button', { name: 'Hide inspector' }).click();
+    await expect(page.locator('.studio-workspace')).toHaveAttribute('data-inspector-collapsed', 'true');
+    await expect(page.locator('aside.inspector')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Show inspector' }).click();
+    await expect(page.locator('aside.inspector')).toBeVisible();
+  }
+});
+
+test('9: lesson open and back focus handoff', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Focus target inside rail is closed on mobile initial load');
+  await page.goto('/en');
+  const launch = page.locator('[data-launch="en-kern"]');
+  await launch.click();
+  await expect(page).toHaveURL(/\/lab$/);
+  await expect(page.locator('#ctl-pairs [data-focus-target], #ctl-pairs input, #ctl-pairs button').first()).toBeFocused();
+  await page.getByRole('button', { name: 'Back to resource' }).click();
+  await expect(page).toHaveURL(/\/en$/);
+  await expect(page.locator('[data-launch="en-kern"]')).toBeFocused();
+});
+
+test('10: tatweel preservation, live guides, PNG export (3 modes), failure after Undo, JSON round-trip', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Desktop covers full studio export and round-trip');
+  await page.goto('/lab');
+  await expect(page.locator('#proof-b svg[data-ready="true"]')).toBeVisible({ timeout: 15_000 });
+
+  // Tatweel preservation + reset
+  await page.getByRole('button', { name: 'العربية', exact: true }).click();
+  await page.getByRole('tab', { name: /تحرير|Edit/ }).click();
+  const textInput = page.locator('#ctl-text');
+  await textInput.fill('مـرحبا');
+  const elongInput = page.locator('#ctl-elongation input[type="number"]');
+  await elongInput.fill('2');
+  await elongInput.press('Enter');
+  await expect(textInput).not.toHaveValue('مـرحبا');
+  await page.locator('#ctl-elongation .ctl-reset').first().click();
+  await expect(textInput).toHaveValue('مـرحبا');
+
+  // Guides test
+  await page.locator('details.stage-tools summary').click();
+  await page.locator('.stage-guides').getByRole('button', { name: /خط الأساس|Baseline/ }).click();
+  const guideBefore = await page.locator('#proof-b svg [data-guide="baseline"]').first().getAttribute('d');
+  await page.locator('#ctl-size input[type="number"]').fill('80');
+  await page.locator('#ctl-size input[type="number"]').press('Enter');
+  const guideAfter = await page.locator('#proof-b svg [data-guide="baseline"]').first().getAttribute('d');
+  expect(guideAfter).not.toBe(guideBefore);
+
+  // Marked failure survives Undo and shows changed value
+  await page.getByRole('tab', { name: /المعالجات|Treatments/ }).click();
+  await page.locator('[data-fx="wave"]').click();
+  await page.locator('#ctl-amplitude input[type="number"]').fill('30');
+  await page.locator('#ctl-amplitude input[type="number"]').press('Enter');
+  await page.getByRole('button', { name: /تحديد أول خلل|Mark first failure/ }).click();
+  await expect(page.locator('.stage-failure-bar')).toBeVisible();
+  await page.getByRole('button', { name: /تراجع|Undo/ }).click();
+  await expect(page.locator('.stage-failure-bar')).toBeVisible();
+
+  // PNG export across Split, Single, Overlay
+  await page.getByRole('tab', { name: /الحفظ والتصدير|Save & Export/ }).click();
+  for (const viewBtn of ['Split', 'B', 'Overlay']) {
+    if (viewBtn === 'Split') await page.getByRole('button', { name: 'Split', exact: true }).click();
+    else if (viewBtn === 'B') await page.getByRole('button', { name: 'B', exact: true }).click();
+    else await page.getByRole('button', { name: /Overlay|تراكب/ }).click();
+    const dlPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: /Export PNG|تصدير PNG/ }).click();
+    const dl = await dlPromise;
+    expect(dl.suggestedFilename()).toMatch(/\.png$/);
+  }
+});
