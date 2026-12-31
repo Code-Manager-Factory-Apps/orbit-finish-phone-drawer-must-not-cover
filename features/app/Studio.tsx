@@ -256,6 +256,7 @@ export function Studio({ preset, onConsumePreset, onModeChange, returnRoute, onB
     ar: { start: 0, end: 0 },
   });
   const drawerTriggerRef = useRef<HTMLElement | null>(null);
+  const prevDrawerRef = useRef<DrawerState>('none');
   const railRef = useRef<HTMLElement | null>(null);
   const inspectorRef = useRef<HTMLElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -437,18 +438,26 @@ export function Studio({ preset, onConsumePreset, onModeChange, returnRoute, onB
     };
   }, [mode, script]);
 
-  // Keyboard Escape closes mobile bottom-sheet drawers and restores focus.
+  // Keyboard Escape closes mobile bottom-sheet drawers; focus is restored once the dock is visible again.
   useEffect(() => {
     if (drawer === 'none') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         setDrawer('none');
-        drawerTriggerRef.current?.focus();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, [drawer]);
+
+  // Restore focus after React commits drawer === 'none' so .mobile-dock is no longer hidden.
+  useEffect(() => {
+    const prev = prevDrawerRef.current;
+    prevDrawerRef.current = drawer;
+    if (prev !== 'none' && drawer === 'none') {
+      drawerTriggerRef.current?.focus();
+    }
   }, [drawer]);
 
   const openDrawer = (next: DrawerState, trigger: HTMLElement | null) => {
@@ -463,7 +472,6 @@ export function Studio({ preset, onConsumePreset, onModeChange, returnRoute, onB
 
   const closeDrawer = () => {
     setDrawer('none');
-    drawerTriggerRef.current?.focus();
   };
 
   const insertAtCaret = useCallback((snippet: string) => {
@@ -648,7 +656,7 @@ export function Studio({ preset, onConsumePreset, onModeChange, returnRoute, onB
   const activeBriefLines = briefCopy[mode] ?? [];
 
   return (
-    <div className="studio" data-blind={blindSeal && isSeal} data-mode={mode} data-view={view} data-inspector-collapsed={inspectorCollapsed ? 'true' : 'false'}>
+    <div className="studio" data-blind={blindSeal && isSeal ? 'true' : 'false'} data-drawer={drawer} data-mode={mode} data-view={view} data-inspector-collapsed={inspectorCollapsed ? 'true' : 'false'}>
       {/* Top Studio Bar */}
       <div className="studio-toolbar">
         <div className="studio-toolbar-group">
@@ -779,7 +787,7 @@ export function Studio({ preset, onConsumePreset, onModeChange, returnRoute, onB
       )}
 
       {/* Main 3-Column Studio Grid */}
-    <div className="studio-workspace" data-view={view} data-side={side} data-inspector-collapsed={inspectorCollapsed ? 'true' : 'false'}>
+    <div className="studio-workspace" data-blind={blindSeal && isSeal ? 'true' : 'false'} data-view={view} data-side={side} data-inspector-collapsed={inspectorCollapsed ? 'true' : 'false'}>
         {/* Mobile Drawer Backdrop */}
         {drawer !== 'none' && (
           <div className="drawer-backdrop" onClick={closeDrawer} aria-hidden="true" />
@@ -1078,7 +1086,7 @@ export function Studio({ preset, onConsumePreset, onModeChange, returnRoute, onB
       </div>
 
       {/* Mobile Bottom Sheet Trigger Bar (<= 960px) */}
-      <div className="mobile-dock">
+      <div className="mobile-dock" hidden={drawer !== 'none'} aria-hidden={drawer !== 'none'}>
         <button
           type="button"
           className={`studio-btn ${drawer === 'rail' ? 'active' : ''}`}
