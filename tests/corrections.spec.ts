@@ -75,14 +75,17 @@ test('3-4: seal geometry, 64/240 ring sizes, scrub B only, overlay legend and bl
   expect(Math.abs(ringSizes.s240a!.w - ringSizes.s240b!.w)).toBeLessThanOrEqual(1);
 
   // Scrubbing B 75 -> 55 moves only B
-  const beforeA = await page.locator('#proof-a svg .proof-outline').first().getAttribute('d');
-  const beforeB = await page.locator('#proof-b svg .proof-outline').first().getAttribute('d');
+  const beforeA = await page.locator('#proof-a svg .proof-outline path').first().getAttribute('d');
+  const beforeB = await page.locator('#proof-b svg .proof-outline path').first().getAttribute('d');
+  expect(beforeA).toMatch(/^M/);
+  expect(beforeB).toMatch(/^M/);
   await page.locator('#seal-radius').fill('55');
   await expect(page.locator('.stage-radius-val')).toHaveText('55');
-  const afterA = await page.locator('#proof-a svg .proof-outline').first().getAttribute('d');
-  const afterB = await page.locator('#proof-b svg .proof-outline').first().getAttribute('d');
+  const afterA = await page.locator('#proof-a svg .proof-outline path').first().getAttribute('d');
+  const afterB = await page.locator('#proof-b svg .proof-outline path').first().getAttribute('d');
   expect(afterA).toBe(beforeA);
   expect(afterB).not.toBe(beforeB);
+  expect(afterB).toMatch(/^M/);
 
   // Overlay: artwork only + one A/B legend, no duplicate captions
   await page.getByRole('button', { name: 'Overlay' }).click();
@@ -95,9 +98,11 @@ test('3-4: seal geometry, 64/240 ring sizes, scrub B only, overlay legend and bl
     'Example observation — I can distinguish the sukūn above و more easily in the second seal.'
   );
   await page.getByLabel('Hide A / B labels (blind test)').check();
+  await expect(page.locator('.studio')).toHaveAttribute('data-blind', 'true');
   await expect(page.locator('.studio-workspace')).toHaveAttribute('data-blind', 'true');
   await expect(exampleNote).toHaveCount(0);
   await page.getByLabel('Hide A / B labels (blind test)').uncheck();
+  await expect(page.locator('.studio')).toHaveAttribute('data-blind', 'false');
   await expect(exampleNote).toBeVisible();
   if (isMobile) {
     await page.getByRole('button', { name: 'B', exact: true }).click();
@@ -113,11 +118,15 @@ test('5: /mix gate sign keeps B-12 -> under cover/swap and 320px narrow tests st
   for (let i = 0; i < 3; i++) {
     await coverBtn.click();
     await expect(gateSvg).toHaveAttribute('aria-label', /B-12 →/);
-    await expect(gateSvg.locator('text', { hasText: 'B-12 →' })).toBeVisible();
+    const dest = gateSvg.locator("g.proof-destination[aria-label='B-12 →']");
+    await expect(dest).toBeVisible();
+    await expect(dest.locator('path').first()).toHaveAttribute('d', /^M/);
   }
   await page.getByRole('button', { name: /Swap language order/ }).click();
   await expect(gateSvg).toHaveAttribute('aria-label', /B-12 →/);
-  await expect(gateSvg.locator('text', { hasText: 'B-12 →' })).toBeVisible();
+  const destAfterSwap = gateSvg.locator("g.proof-destination[aria-label='B-12 →']");
+  await expect(destAfterSwap).toBeVisible();
+  await expect(destAfterSwap.locator('path').first()).toHaveAttribute('d', /^M/);
 
   // Narrow tests at 320px
   await page.setViewportSize({ width: 320, height: 812 });
@@ -125,14 +134,23 @@ test('5: /mix gate sign keeps B-12 -> under cover/swap and 320px narrow tests st
   const text = await narrow.innerText();
   expect(text).toContain('Where is gate (B-12)?');
   expect(text).toContain('أين البوابة (B-12)؟');
-  const lineHeights = await narrow.locator('> div').evaluateAll((els) =>
+  const rowMetrics = await narrow.locator('> div').evaluateAll((els) =>
     els.map((el) => {
       const style = getComputedStyle(el);
-      return { display: style.display, lines: el.getClientRects().length };
+      return {
+        display: style.display,
+        whiteSpace: style.whiteSpace,
+        overflow: el.scrollWidth > el.clientWidth,
+        height: el.getBoundingClientRect().height,
+        lineHeight: parseFloat(style.lineHeight),
+      };
     })
   );
-  for (const item of lineHeights) {
+  for (const item of rowMetrics) {
     expect(item.display).not.toBe('grid');
+    expect(item.whiteSpace).toBe('nowrap');
+    expect(item.overflow).toBe(false);
+    expect(item.height).toBeLessThanOrEqual(item.lineHeight + 2);
   }
 });
 
@@ -145,10 +163,12 @@ test('6: /en WAVE alone, same scale, straight and crest, movable crest, WA/AV/VE
   await expect(svgs.nth(0)).toHaveAttribute('aria-label', 'WAVE');
   await expect(svgs.nth(1)).toHaveAttribute('aria-label', 'WAVE');
 
-  const beforeCrest = await svgs.nth(1).locator('.proof-outline').first().getAttribute('d');
+  const beforeCrest = await svgs.nth(1).locator('.proof-outline path').first().getAttribute('d');
+  expect(beforeCrest).toMatch(/^M/);
   const slider = study.locator('input[type="range"]');
   await slider.fill('75');
-  const afterCrest = await svgs.nth(1).locator('.proof-outline').first().getAttribute('d');
+  const afterCrest = await svgs.nth(1).locator('.proof-outline path').first().getAttribute('d');
+  expect(afterCrest).toMatch(/^M/);
   expect(afterCrest).not.toBe(beforeCrest);
 });
 
@@ -185,16 +205,41 @@ test('8 & 12: phone 375x812 & desktop 1280x720 workspace layout + evidence scree
     await expect(page.locator('.studio-workspace')).toHaveAttribute('data-side', 'b');
     await expect(page.locator('#proof-b')).toBeVisible();
     await expect(page.locator('#proof-a')).toBeHidden();
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
-    expect(overflow).toBe(false);
+    await expect(page.locator('#proof-b svg .proof-outline path').first()).toHaveAttribute('d', /^M/);
+    await expect(page.locator('details.stage-tools')).not.toHaveAttribute('open', '');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
     await page.screenshot({ path: join(evidenceDir, 'mobile-375x812-lab.png'), fullPage: false });
 
-    // Working proof stays visible while controls drawer is open
+    // Working proof stays visible while controls drawer is open, dock hidden, and controls tappable
     await page.getByRole('button', { name: 'Controls' }).click();
-    await expect(page.getByRole('dialog')).toBeVisible();
+    const drawer = page.getByRole('dialog');
+    await expect(drawer).toBeVisible();
+    await expect(page.locator('.mobile-dock')).toBeHidden();
     await expect(page.locator('#proof-b')).toBeVisible();
+
+    const proofBBox = await page.locator('#proof-b').boundingBox();
+    const proofRingBox = await page.locator('#proof-b .proof-ring').boundingBox();
+    const drawerBox = await drawer.boundingBox();
+    expect(proofBBox).not.toBeNull();
+    expect(proofRingBox).not.toBeNull();
+    expect(drawerBox).not.toBeNull();
+    expect(proofBBox!.y + proofBBox!.height).toBeLessThanOrEqual(drawerBox!.y - 8);
+    expect(proofRingBox!.y + proofRingBox!.height).toBeLessThanOrEqual(drawerBox!.y - 8);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+
     await page.screenshot({ path: join(evidenceDir, 'mobile-375x812-controls.png'), fullPage: false });
-    await page.keyboard.press('Escape');
+
+    await page.locator('#ctl-text-ar').click();
+    await page.getByRole('tab', { name: 'Treatments' }).click();
+    await page.getByRole('tab', { name: 'Save & Export' }).click();
+    await page.getByRole('tab', { name: 'Edit', exact: true }).click();
+    await page.locator('#seal-radius').click();
+    await page.locator('#seal-radius').fill('60');
+    await expect(page.locator('.stage-radius-val')).toHaveText('60');
+
+    await page.locator('aside.rail .drawer-close').click();
+    await expect(drawer).toHaveCount(0);
+    await expect(page.locator('.mobile-dock')).toBeVisible();
   } else {
     await expect(page.locator('.studio-active-script')).toHaveCount(1);
     await expect(page.locator('.studio-workspace')).toHaveAttribute('data-view', 'split');
@@ -220,14 +265,14 @@ test('9: lesson open and back focus handoff', async ({ page, isMobile }) => {
   await expect(page.locator('[data-launch="en-kern"]')).toBeFocused();
 });
 
-test('10: tatweel preservation, live guides, PNG export (3 modes), failure after Undo, JSON round-trip', async ({ page, isMobile }) => {
+test('10: tatweel preservation, live guides, PNG export (3 modes), failure after Undo, JSON round-trip', async ({ page, isMobile }, testInfo) => {
   test.skip(isMobile, 'Desktop covers full studio export and round-trip');
   await page.goto('/lab');
   await expect(page.locator('#proof-b svg[data-ready="true"]')).toBeVisible({ timeout: 15_000 });
 
   // Tatweel preservation + reset
   await page.getByRole('button', { name: 'العربية', exact: true }).click();
-  await page.getByRole('tab', { name: /تحرير|Edit/ }).click();
+  await page.getByRole('tab', { name: /التحرير|Edit/ }).click();
   const textInput = page.locator('#ctl-text');
   await textInput.fill('مـرحبا');
   const elongInput = page.locator('#ctl-elongation input[type="number"]');
@@ -248,23 +293,39 @@ test('10: tatweel preservation, live guides, PNG export (3 modes), failure after
 
   // Marked failure survives Undo and shows changed value
   await page.getByRole('tab', { name: /المعالجات|Treatments/ }).click();
-  await page.locator('[data-fx="wave"]').click();
+  await page.locator('aside.rail button[data-fx="wave"]').click();
   await page.locator('#ctl-amplitude input[type="number"]').fill('30');
   await page.locator('#ctl-amplitude input[type="number"]').press('Enter');
-  await page.getByRole('button', { name: /تحديد أول خلل|Mark first failure/ }).click();
+  await page.getByRole('button', { name: 'تحديد أول إخفاق' }).click();
   await expect(page.locator('.stage-failure-bar')).toBeVisible();
   await page.getByRole('button', { name: /تراجع|Undo/ }).click();
   await expect(page.locator('.stage-failure-bar')).toBeVisible();
+  await expect(page.locator('.stage-failure-bar')).toContainText(/→ 30/);
 
   // PNG export across Split, Single, Overlay
   await page.getByRole('tab', { name: /الحفظ والتصدير|Save & Export/ }).click();
-  for (const viewBtn of ['Split', 'B', 'Overlay']) {
-    if (viewBtn === 'Split') await page.getByRole('button', { name: 'Split', exact: true }).click();
-    else if (viewBtn === 'B') await page.getByRole('button', { name: 'B', exact: true }).click();
-    else await page.getByRole('button', { name: /Overlay|تراكب/ }).click();
+  for (const viewBtn of ['مقسوم أ / ب', 'مفرد', 'تراكب']) {
+    await page.getByRole('button', { name: viewBtn, exact: true }).click();
     const dlPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: /Export PNG|تصدير PNG/ }).click();
+    await page.getByRole('button', { name: 'تصدير لوحة PNG' }).click();
     const dl = await dlPromise;
     expect(dl.suggestedFilename()).toMatch(/\.png$/);
   }
+
+  // JSON export -> import round-trip
+  const jsonDlPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'تصدير مشروع JSON' }).click();
+  const jsonDl = await jsonDlPromise;
+  expect(jsonDl.suggestedFilename()).toMatch(/\.json$/);
+  const jsonPath = testInfo.outputPath('roundtrip-project.json');
+  await jsonDl.saveAs(jsonPath);
+
+  await page.getByRole('tab', { name: /التحرير|Edit/ }).click();
+  await page.locator('#ctl-text').fill('تغيير مؤقت');
+  await expect(page.locator('#proof-b svg')).toHaveAttribute('aria-label', /تغيير مؤقت/);
+
+  await page.getByRole('tab', { name: /الحفظ والتصدير|Save & Export/ }).click();
+  await page.locator('.studio-export-actions input[type="file"]').setInputFiles(jsonPath);
+  await expect(page.getByRole('status').first()).toContainText(/تم استيراد ملف JSON/);
+  await expect(page.locator('#proof-b svg')).toHaveAttribute('aria-label', /مـرحبا/);
 });

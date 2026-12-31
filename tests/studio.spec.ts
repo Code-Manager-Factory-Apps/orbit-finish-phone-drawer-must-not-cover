@@ -16,14 +16,14 @@ test('studio comparison, treatment controls, history, seal and local exports wor
   }
 
   await page.getByRole('tab', { name: 'Edit', exact: true }).click();
-  const text = page.locator('#ctl-text');
+  const text = page.locator('#ctl-text, #ctl-text-en').first();
   await text.fill('WAVE altered');
   await expect(proofB.locator('svg')).toHaveAttribute('aria-label', /WAVE altered/);
   if (isMobile) {
     await page.keyboard.press('Escape');
   }
   await page.locator('details.stage-tools summary').click();
-  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await page.getByRole('button', { name: 'Pin as A' }).click();
   if (isMobile) {
     await page.getByRole('button', { name: 'Split', exact: true }).click();

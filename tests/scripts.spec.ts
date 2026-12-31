@@ -35,7 +35,7 @@ test('Arabic shaping context, mixed direction controls, keyboard and reduced mot
   await page.getByRole('tab', { name: /Treatments|المعالجات/ }).click();
   const motion = page.locator('aside.rail button[data-fx="motion"]');
   await motion.click();
-  await expect(page.getByText(/Reduced motion is enabled|تم تفعيل تقليل الحركة/)).toBeVisible();
+  await expect(page.getByText(/Reduced motion is enabled|تقليل الحركة/)).toBeVisible();
 });
 
 test('mobile drawer opens, closes with Escape, and returns focus', async ({ page, isMobile }) => {
@@ -44,8 +44,10 @@ test('mobile drawer opens, closes with Escape, and returns focus', async ({ page
   const open = page.getByRole('button', { name: /Controls|أدوات التحرير/ });
   await open.click();
   await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.locator('.mobile-dock')).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.mobile-dock')).toBeVisible();
   await expect(open).toBeFocused();
   await expect(page.locator('body')).toHaveJSProperty('scrollWidth', await page.locator('body').evaluate((el) => el.clientWidth));
 });
