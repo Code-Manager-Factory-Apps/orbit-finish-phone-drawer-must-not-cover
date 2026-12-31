@@ -39,19 +39,26 @@ describe('continuous outline geometry', () => {
     const shape: Shape = { width: 80, tags: [], warnings: [], glyphs: [] };
     const a = outlinePlacement(shape, run, d, 'en', { centerX: 210, centerY: 165 });
     const b = outlinePlacement(shape, { ...run, baseline: 23 }, { ...d, p: { ...d.p, amplitude: 38 } }, 'en', { centerX: 210, centerY: 165 });
+    expect(a.width).toBe(96);
     expect(a.baselineD).not.toBe(b.baselineD);
     expect(a.pathD).not.toBe(b.pathD);
     const first = flattenPath(`${a.baselineD}Z`)[0][0];
-    expect(first.x).toBeCloseTo(150, 3);
+    // Guides center on centerX ± (shape.width * scaleX) / 2 = 210 ± (80 * 1.2) / 2 = 162..258.
+    expect(first.x).toBeCloseTo(162, 3);
+    const expectedY = 165 + run.baseline + d.p.amplitude * Math.sin((2 * Math.PI / d.p.wavelength) * (-a.width / 2) + (d.p.phase || 0) * Math.PI / 180);
+    expect(first.y).toBeCloseTo(expectedY, 3);
     expect(first.y).not.toBe(165);
   });
 
   it('keeps straight projected path endpoints exact and centered', () => {
     const d = seed('en').a; d.fx = 'straight';
     const place = outlinePlacement({ width: 80, tags: [], warnings: [], glyphs: [] }, { ...d.en, width: 125, baseline: 8 }, d, 'en', { centerX: 200, centerY: 170 });
+    expect(place.width).toBe(100);
     const points = flattenPath(`${place.pathD}Z`)[0];
-    expect(points[0]).toEqual({ x: 140, y: 178 });
-    expect(points.at(-2)).toEqual({ x: 260, y: 178 });
+    // Endpoints span centerX ± (shape.width * scaleX) / 2 = 200 ± (80 * 1.25) / 2 = 150..250.
+    expect(points[0]).toEqual({ x: 150, y: 178 });
+    expect(points.at(-2)).toEqual({ x: 250, y: 178 });
+    expect((points[0].x + points.at(-2)!.x) / 2).toBe(200);
   });
 
   it('keeps glyph advances and shape width fixed while changing a projection', () => {
