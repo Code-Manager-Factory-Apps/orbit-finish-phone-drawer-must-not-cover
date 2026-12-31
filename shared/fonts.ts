@@ -132,11 +132,44 @@ async function loadFontBytes(key: string, familyName: string, url: string | null
   let pending = binaryCache.get(key);
   if (!pending) {
     pending = (async () => {
-      const res = await fetch(typeof window === 'undefined' ? url : new URL('../fonts/' + url.split('/').pop(), import.meta.url).href);
-      if (!res.ok) {
-        throw new Error(`Failed to fetch font "${familyName}" (${res.status})`);
+      const browser = typeof window !== 'undefined';
+      const primaryUrl = browser
+        ? new URL('../fonts/' + url.split('/').pop(), import.meta.url).href
+        : url;
+      const candidates = [primaryUrl];
+      if (browser) {
+        const encodedName = url.split('/').pop() || '';
+        let decodedName = encodedName;
+        try {
+          decodedName = decodeURIComponent(encodedName);
+        } catch {
+          // Keep the original URL candidate if its basename is not valid URI encoding.
+        }
+        candidates.push(
+          new URL('../fonts/' + decodedName, import.meta.url).href,
+          new URL('../fonts/' + encodeURI(decodedName), import.meta.url).href,
+        );
       }
-      const bytes = new Uint8Array(await res.arrayBuffer());
+
+      let bytes: Uint8Array | undefined;
+      let lastStatus: number | undefined;
+      for (const candidate of [...new Set(candidates)]) {
+        try {
+          const res = await fetch(candidate);
+          lastStatus = res.status;
+          if (!res.ok) continue;
+          const responseBytes = new Uint8Array(await res.arrayBuffer());
+          if (browser && !isValidSfnt(responseBytes)) continue;
+          bytes = responseBytes;
+          break;
+        } catch {
+          // Try the next local URL form before reporting a load failure.
+        }
+      }
+      if (!bytes) {
+        const status = lastStatus === undefined ? '' : ` (${lastStatus})`;
+        throw new Error(`Failed to fetch a valid font "${familyName}"${status}`);
+      }
       await registerBrowserFontFace(familyName, bytes);
       return bytes;
     })();
