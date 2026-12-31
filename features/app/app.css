@@ -410,10 +410,9 @@
 .studio-workspace[data-view="single"][data-side="b"] .stage-comparison > [data-proof="a"],
 .studio-workspace[data-view="single"]:not([data-side]) .stage-comparison > [data-proof="a"] {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  width: 0;
+  height: 0;
   overflow: hidden;
-  clip-path: inset(50%);
   opacity: 0;
   pointer-events: none;
   margin: 0;
@@ -869,6 +868,9 @@ details.stage-tools[open] > summary {
   .studio-workspace[data-inspector-collapsed="true"] {
     display: flex;
     flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
   }
 
   .app-shell:has(.studio) {
@@ -878,7 +880,15 @@ details.stage-tools[open] > summary {
 
   .page-main:has(.studio), .studio { min-height: 0; }
   .studio-toolbar, .mobile-dock { flex: none; }
-  .studio:has(.is-open) .studio-toolbar { display: none; }
+  .studio:has(.is-open) .studio-toolbar,
+  .studio[data-drawer="rail"] .studio-toolbar,
+  .studio[data-drawer="inspector"] .studio-toolbar,
+  .studio:has(.is-open) .mobile-dock,
+  .studio[data-drawer="rail"] .mobile-dock,
+  .studio[data-drawer="inspector"] .mobile-dock,
+  .mobile-dock[hidden] {
+    display: none;
+  }
   .stage-controls { display: contents; }
   details.stage-tools { order: 1; align-self: flex-start; }
   .seal-exercise, .small-preview-strip { order: 2; }
@@ -887,13 +897,9 @@ details.stage-tools[open] > summary {
     max-height: 35dvh;
   }
 
-  .studio-workspace:has(.is-open) .stage-comparison .proof-svg {
-    max-height: 26dvh;
-  }
-
   .proof-stage {
     order: 1;
-    flex: 1;
+    flex: 1 1 0;
     min-height: 0;
     overflow-y: auto;
     gap: .55rem;
@@ -924,6 +930,70 @@ details.stage-tools[open] > summary {
   .inspector.is-open,
   .studio-inspector.is-open {
     display: flex;
+  }
+
+  .studio:has(.is-open) .proof-stage,
+  .studio[data-drawer="rail"] .proof-stage,
+  .studio[data-drawer="inspector"] .proof-stage {
+    order: 1;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: .4rem .75rem;
+    gap: .4rem;
+  }
+
+  .studio:has(.is-open) .stage-radius,
+  .studio[data-drawer="rail"] .stage-radius,
+  .studio[data-drawer="inspector"] .stage-radius {
+    padding: .35rem .6rem;
+  }
+
+  .studio:has(.is-open) .stage-radius-prompt,
+  .studio[data-drawer="rail"] .stage-radius-prompt,
+  .studio[data-drawer="inspector"] .stage-radius-prompt {
+    font-size: .74rem;
+    line-height: 1.3;
+  }
+
+  .studio:has(.is-open) .stage-comparison > [data-proof],
+  .studio[data-drawer="rail"] .stage-comparison > [data-proof],
+  .studio[data-drawer="inspector"] .stage-comparison > [data-proof],
+  .studio:has(.is-open) .proof-card,
+  .studio[data-drawer="rail"] .proof-card,
+  .studio[data-drawer="inspector"] .proof-card {
+    padding: .35rem .5rem;
+  }
+
+  .studio:has(.is-open) .stage-comparison .proof-svg,
+  .studio[data-drawer="rail"] .stage-comparison .proof-svg,
+  .studio[data-drawer="inspector"] .stage-comparison .proof-svg {
+    min-height: 0;
+    max-height: min(21dvh, 172px);
+    width: 100%;
+    height: auto;
+  }
+
+  aside.rail.is-open,
+  aside.inspector.is-open {
+    order: 2;
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 42dvh;
+    max-height: 44dvh;
+    min-height: 0;
+    overflow: hidden;
+    position: static;
+    width: 100%;
+    z-index: 20;
+  }
+
+  aside.rail.is-open .panel-body,
+  aside.inspector.is-open .panel-body {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: 1.5rem;
   }
 
   .drawer-backdrop {
