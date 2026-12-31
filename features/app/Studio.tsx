@@ -451,11 +451,18 @@ export function Studio({ preset, onConsumePreset, onModeChange, returnRoute, onB
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [drawer]);
 
-  // Restore focus after React commits drawer === 'none' so .mobile-dock is no longer hidden.
+  // Move focus explicitly into the nonmodal drawer panel on open, and restore trigger focus after close.
   useEffect(() => {
     const prev = prevDrawerRef.current;
     prevDrawerRef.current = drawer;
-    if (prev !== 'none' && drawer === 'none') {
+    if (drawer !== 'none' && prev !== drawer) {
+      const panel = drawer === 'rail' ? railRef.current : inspectorRef.current;
+      if (panel && !panel.contains(document.activeElement)) {
+        const entryTarget =
+          panel.querySelector<HTMLElement>('.panel-tab[aria-selected="true"], .drawer-close, textarea, input, select, button') ?? panel;
+        entryTarget.focus({ preventScroll: true });
+      }
+    } else if (prev !== 'none' && drawer === 'none') {
       drawerTriggerRef.current?.focus();
     }
   }, [drawer]);
@@ -467,7 +474,6 @@ export function Studio({ preset, onConsumePreset, onModeChange, returnRoute, onB
       const stage = document.querySelector('.proof-stage');
       if (stage) stage.scrollTop = 0;
     });
-    // The trigger owns focus until the drawer is mounted; preset focus is routed separately.
   };
 
   const closeDrawer = () => {
@@ -647,6 +653,7 @@ export function Studio({ preset, onConsumePreset, onModeChange, returnRoute, onB
   };
 
   const isSeal = pair.b.fx === 'seal';
+  const sealRadius = Number.isFinite(pair.b.p?.radius) ? pair.b.p.radius : 75;
   const normalizeSealExample = (doc: Doc) => ({ ...doc, p: { ...doc.p, radius: 55, topRadius: 55, bottomRadius: 55 } });
   const originalSeal = seed('mix');
   const isOriginalSealExample = isSeal && JSON.stringify(normalizeSealExample(pair.a)) === JSON.stringify(normalizeSealExample(originalSeal.a))
@@ -795,11 +802,12 @@ export function Studio({ preset, onConsumePreset, onModeChange, returnRoute, onB
 
         {/* Left Control Rail */}
         <aside
+          id="studio-rail"
           ref={railRef}
           className={`rail ${drawer === 'rail' ? 'is-open' : ''}`}
           aria-label={t.mobileEdit}
-          role={drawer === 'rail' ? 'dialog' : undefined}
-          aria-modal={drawer === 'rail' ? 'true' : undefined}
+          role={drawer === 'rail' ? 'region' : undefined}
+          tabIndex={drawer === 'rail' ? -1 : undefined}
         >
           <div className="panel-head">
             <div className="panel-tabs" role="tablist">
@@ -931,8 +939,8 @@ export function Studio({ preset, onConsumePreset, onModeChange, returnRoute, onB
           <div className="stage-controls">
             <div className="stage-radius" hidden={!isSeal} data-blind-hide="true">
               <label className="stage-radius-label" htmlFor="seal-radius">{t.radius}</label>
-              <input id="seal-radius" type="range" min="40" max="90" step="1" value={Number(pair.b.p.radius ?? 75)} onChange={(e) => edit({ p: { ...pair.b.p, radius: Number(e.target.value), topRadius: Number(e.target.value), bottomRadius: Number(e.target.value) } })} />
-              <output className="stage-radius-val" htmlFor="seal-radius">{pair.b.p.radius ?? 75}</output>
+              <input id="seal-radius" type="range" min="40" max="90" step="1" value={sealRadius} onChange={(e) => edit({ p: { ...pair.b.p, radius: Number(e.target.value), topRadius: Number(e.target.value), bottomRadius: Number(e.target.value) } })} />
+              <output className="stage-radius-val" htmlFor="seal-radius">{sealRadius}</output>
               <p className="stage-radius-prompt">{t.radiusPrompt}</p>
             </div>
             <details className="stage-tools" data-blind-hide={isSeal ? 'true' : undefined}>
@@ -1049,11 +1057,12 @@ export function Studio({ preset, onConsumePreset, onModeChange, returnRoute, onB
         {/* Right Collapsible Inspector */}
         {!inspectorCollapsed && (
           <aside
+            id="studio-inspector"
             ref={inspectorRef}
             className={`inspector ${drawer === 'inspector' ? 'is-open' : ''}`}
             aria-label={t.mobileInspect}
-            role={drawer === 'inspector' ? 'dialog' : undefined}
-            aria-modal={drawer === 'inspector' ? 'true' : undefined}
+            role={drawer === 'inspector' ? 'region' : undefined}
+            tabIndex={drawer === 'inspector' ? -1 : undefined}
           >
             <div className="panel-head">
               <div className="panel-tabs" role="tablist">
@@ -1090,6 +1099,8 @@ export function Studio({ preset, onConsumePreset, onModeChange, returnRoute, onB
         <button
           type="button"
           className={`studio-btn ${drawer === 'rail' ? 'active' : ''}`}
+          aria-expanded={drawer === 'rail'}
+          aria-controls="studio-rail"
           onClick={(e) => openDrawer('rail', e.currentTarget)}
         >
           {t.mobileEdit}
@@ -1097,6 +1108,8 @@ export function Studio({ preset, onConsumePreset, onModeChange, returnRoute, onB
         <button
           type="button"
           className={`studio-btn ${drawer === 'inspector' ? 'active' : ''}`}
+          aria-expanded={drawer === 'inspector'}
+          aria-controls="studio-inspector"
           onClick={(e) => {
             setInspectorCollapsed(false);
             openDrawer('inspector', e.currentTarget);

@@ -1,14 +1,10 @@
 import { del, get, set } from 'idb-keyval';
-import type { Pair } from './model';
+import { isValidPair, type Pair } from './model';
 
 const MANIFEST_KEY = 'orbit:archive:names';
 const DB_PREFIX = 'orbit:archive:project:';
 const clone = <T,>(x: T): T => structuredClone(x);
-const isPair = (x: unknown): x is Pair => {
-  if (!x || typeof x !== 'object') return false;
-  const p = x as Partial<Pair>;
-  return !!p.a && !!p.b && typeof p.critique === 'string' && ['en', 'ar', 'mix'].includes(String(p.a.mode)) && ['en', 'ar', 'mix'].includes(String(p.b.mode));
-};
+const isPair = (x: unknown): x is Pair => isValidPair(x);
 function readNames(): string[] {
   try {
     const data: unknown = JSON.parse(localStorage.getItem(MANIFEST_KEY) ?? '[]');

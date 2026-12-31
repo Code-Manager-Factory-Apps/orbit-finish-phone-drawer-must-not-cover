@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { seed, type Doc, type Mode, type Pair } from './model';
+import { isValidPair, seed, type Doc, type Mode, type Pair } from './model';
 
 const DRAFT_PREFIX = 'orbit:draft:';
 const HISTORY_LIMIT = 120;
 interface HistoryState { pair: Pair; past: Pair[]; future: Pair[] }
 const clone = <T,>(value: T): T => structuredClone(value);
-const validPair = (x: unknown): x is Pair => {
-  if (!x || typeof x !== 'object') return false;
-  const p = x as Partial<Pair>;
-  return !!p.a && !!p.b && typeof p.critique === 'string';
-};
+const validPair = (x: unknown): x is Pair => isValidPair(x);
 
 function readDraft(mode: Mode): Pair {
   try {

@@ -211,13 +211,52 @@ describe('project archive', () => {
   });
 
   it('rejects malformed imports and reports corrupt archive entries', async () => {
-    const badJson = new File(['{broken'], 'bad.json'); Object.defineProperty(badJson, 'text', { value: async () => '{broken' });
-    const badShape = new File(['{}'], 'bad.json'); Object.defineProperty(badShape, 'text', { value: async () => '{"pair":{"a":{},"b":{},"critique":""}}' });
-    await expect(read(badJson)).rejects.toThrow('not valid');
-    await expect(read(badShape)).rejects.toThrow('valid ORBIT');
+    const asFile = (raw: string) => {
+      const f = new File([raw], 'bad.json');
+      Object.defineProperty(f, 'text', { value: async () => raw });
+      return f;
+    };
+    await expect(read(asFile('{broken'))).rejects.toThrow('not valid');
+    await expect(read(asFile('{"pair":{"a":{},"b":{},"critique":""}}'))).rejects.toThrow('valid ORBIT');
+    await expect(read(asFile('{"pair":{"a":{"mode":"mix"},"b":{"mode":"mix"},"critique":""}}'))).rejects.toThrow('valid ORBIT');
+
+    const mismatchedModes = seed('mix');
+    mismatchedModes.b.mode = 'en';
+    await expect(read(asFile(JSON.stringify({ pair: mismatchedModes })))).rejects.toThrow('valid ORBIT');
+
+    const missingRadius = seed('mix');
+    delete (missingRadius.b.p as Record<string, unknown>).radius;
+    await expect(read(asFile(JSON.stringify({ pair: missingRadius })))).rejects.toThrow('valid ORBIT');
+
+    const outOfBounds = seed('mix');
+    outOfBounds.b.p.radius = 9999;
+    await expect(read(asFile(JSON.stringify({ pair: outOfBounds })))).rejects.toThrow('valid ORBIT');
+
+    const badRun = seed('en');
+    badRun.b.en.size = -10;
+    await expect(read(asFile(JSON.stringify({ pair: badRun })))).rejects.toThrow('valid ORBIT');
+
+    const badFailure = seed('en');
+    badFailure.failure = { ...seed('ar').b };
+    await expect(read(asFile(JSON.stringify({ pair: badFailure })))).rejects.toThrow('valid ORBIT');
+
     await save('damaged', seed('en'));
     const { set } = await import('idb-keyval');
     await set('orbit:archive:project:damaged', { broken: true });
     await expect(reopen('damaged')).rejects.toThrow('damaged');
+  });
+
+  it('falls back to a clean seed for damaged drafts and keeps current pair when load rejects invalid data', () => {
+    localStorage.setItem('orbit:draft:mix', JSON.stringify({ a: { mode: 'mix' }, b: { mode: 'mix' }, critique: '' }));
+    mount('mix');
+    expect(current.pair).toEqual(seed('mix'));
+
+    act(() => current.edit({ en: { ...current.pair.b.en, text: 'KEEP' } }));
+    const before = structuredClone(current.pair);
+    const bad = seed('mix');
+    bad.b.p.radius = 0;
+    expect(() => act(() => current.load(bad))).toThrow();
+    expect(() => act(() => current.load({ a: { mode: 'mix' }, b: { mode: 'mix' }, critique: '' } as unknown as Pair))).toThrow();
+    expect(current.pair).toEqual(before);
   });
 });

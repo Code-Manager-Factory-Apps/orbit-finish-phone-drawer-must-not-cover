@@ -61,6 +61,50 @@ describe('continuous outline geometry', () => {
     expect((points[0].x + points.at(-2)!.x) / 2).toBe(200);
   });
 
+  it('demonstrates the y=150 baseline in a 200-unit viewBox and compares sampled projections', () => {
+    const opts = { width: 200, height: 200, centerX: 100, centerY: 100 };
+    const shape: Shape = {
+      width: 80,
+      tags: [],
+      warnings: [],
+      glyphs: [{ id: 1, cluster: 0, path: 'M0 0L8 0L8 -10Z', x: 0, y: 0, dx: 0, dy: 0, advance: 80 }],
+    };
+
+    const straightDoc = seed('en').a;
+    straightDoc.fx = 'straight';
+    const run = { ...straightDoc.en, width: 125, baseline: 50 }; // centerY (100) + baseline (50) = y 150
+    const straight = outlinePlacement(shape, run, straightDoc, 'en', opts);
+    expect(straight.width).toBe(100);
+    expect(straight.baselineD).toBe(straight.pathD);
+    const straightPts = flattenPath(`${straight.pathD}Z`)[0].slice(0, -1);
+    expect(straightPts.length).toBeGreaterThanOrEqual(17);
+    expect(straightPts[0]).toEqual({ x: 50, y: 150 });
+    expect(straightPts.at(-1)).toEqual({ x: 150, y: 150 });
+    for (const pt of straightPts) {
+      expect(pt.y).toBe(150);
+    }
+    const glyphStart = flattenPath(straight.paths[0].d)[0][0];
+    expect(glyphStart).toEqual({ x: 50, y: 150 });
+
+    // Compare the same 200-unit y=150 baseline under a curved wave projection.
+    const waveDoc = structuredClone(straightDoc);
+    waveDoc.fx = 'wave';
+    waveDoc.p.amplitude = 20;
+    waveDoc.p.wavelength = 100;
+    waveDoc.p.phase = 0;
+    const wave = outlinePlacement(shape, run, waveDoc, 'en', opts);
+    const wavePts = flattenPath(`${wave.pathD}Z`)[0].slice(0, -1);
+    expect(wavePts.length).toBe(straightPts.length);
+    for (let i = 0; i < wavePts.length; i++) {
+      expect(wavePts[i].x).toBeCloseTo(straightPts[i].x, 3);
+      const dx = wavePts[i].x - opts.centerX;
+      const expectedY = 150 + 20 * Math.sin((2 * Math.PI / 100) * dx);
+      expect(wavePts[i].y).toBeCloseTo(expectedY, 2);
+    }
+    const maxVerticalDelta = Math.max(...wavePts.map((pt, i) => Math.abs(pt.y - straightPts[i].y)));
+    expect(maxVerticalDelta).toBeCloseTo(20, 1);
+  });
+
   it('keeps glyph advances and shape width fixed while changing a projection', () => {
     const d = seed('en').a; d.fx = 'arc';
     const shape: Shape = { width: 90, tags: [], warnings: [], glyphs: [

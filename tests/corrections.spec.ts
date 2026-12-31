@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const evidenceDir = join(process.cwd(), 'test-results', 'evidence');
@@ -210,10 +210,13 @@ test('8 & 12: phone 375x812 & desktop 1280x720 workspace layout + evidence scree
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
     await page.screenshot({ path: join(evidenceDir, 'mobile-375x812-lab.png'), fullPage: false });
 
-    // Working proof stays visible while controls drawer is open, dock hidden, and controls tappable
-    await page.getByRole('button', { name: 'Controls' }).click();
-    const drawer = page.getByRole('dialog');
+    // Working proof stays visible while nonmodal controls panel is open, dock hidden, and controls tappable
+    const controlsBtn = page.getByRole('button', { name: 'Controls' });
+    await controlsBtn.click();
+    const drawer = page.getByRole('region', { name: 'Controls' });
     await expect(drawer).toBeVisible();
+    await expect(drawer).not.toHaveAttribute('aria-modal', 'true');
+    await expect(drawer.locator(':focus')).toHaveCount(1);
     await expect(page.locator('.mobile-dock')).toBeHidden();
     await expect(page.locator('#proof-b')).toBeVisible();
 
@@ -229,7 +232,10 @@ test('8 & 12: phone 375x812 & desktop 1280x720 workspace layout + evidence scree
 
     await page.screenshot({ path: join(evidenceDir, 'mobile-375x812-controls.png'), fullPage: false });
 
-    await page.locator('#ctl-text-ar').click();
+    const arField = page.locator('#ctl-text-ar');
+    await arField.click();
+    await arField.fill('بَوَّابَة');
+    await expect(page.locator('#proof-b svg')).toHaveAttribute('aria-label', /بَوَّابَة/);
     await page.getByRole('tab', { name: 'Treatments' }).click();
     await page.getByRole('tab', { name: 'Save & Export' }).click();
     await page.getByRole('tab', { name: 'Edit', exact: true }).click();
@@ -240,6 +246,7 @@ test('8 & 12: phone 375x812 & desktop 1280x720 workspace layout + evidence scree
     await page.locator('aside.rail .drawer-close').click();
     await expect(drawer).toHaveCount(0);
     await expect(page.locator('.mobile-dock')).toBeVisible();
+    await expect(controlsBtn).toBeFocused();
   } else {
     await expect(page.locator('.studio-active-script')).toHaveCount(1);
     await expect(page.locator('.studio-workspace')).toHaveAttribute('data-view', 'split');
@@ -302,17 +309,50 @@ test('10: tatweel preservation, live guides, PNG export (3 modes), failure after
   await expect(page.locator('.stage-failure-bar')).toBeVisible();
   await expect(page.locator('.stage-failure-bar')).toContainText(/→ 30/);
 
-  // PNG export across Split, Single, Overlay
+  // PNG export across Split, Single, Overlay — verify PNG header, 960x720 4:3 proportions and rendered pixels
   await page.getByRole('tab', { name: /الحفظ والتصدير|Save & Export/ }).click();
-  for (const viewBtn of ['مقسوم أ / ب', 'مفرد', 'تراكب']) {
+  for (const [idx, viewBtn] of ['مقسوم أ / ب', 'مفرد', 'تراكب'].entries()) {
     await page.getByRole('button', { name: viewBtn, exact: true }).click();
     const dlPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'تصدير لوحة PNG' }).click();
     const dl = await dlPromise;
     expect(dl.suggestedFilename()).toMatch(/\.png$/);
+    const pngPath = testInfo.outputPath(`export-${idx}.png`);
+    await dl.saveAs(pngPath);
+    const bytes = readFileSync(pngPath);
+    expect(bytes.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    const pngWidth = bytes.readUInt32BE(16);
+    const pngHeight = bytes.readUInt32BE(20);
+    expect(pngWidth).toBe(960);
+    expect(pngHeight).toBe(720);
+    expect(pngWidth / pngHeight).toBeCloseTo(4 / 3, 4);
+    expect(bytes.byteLength).toBeGreaterThan(2000);
+    const pixelStats = await page.evaluate(async (b64) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(new Error('decode')); });
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const countInk = (x0: number, x1: number) => {
+        const data = ctx.getImageData(x0, 0, x1 - x0, canvas.height).data;
+        let dark = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i] < 120 && data[i + 1] < 120 && data[i + 2] < 140) dark++;
+        }
+        return dark;
+      };
+      return { w: img.naturalWidth, h: img.naturalHeight, leftInk: countInk(0, 480), rightInk: countInk(480, 960) };
+    }, bytes.toString('base64'));
+    expect(pixelStats.w).toBe(960);
+    expect(pixelStats.h).toBe(720);
+    expect(pixelStats.leftInk).toBeGreaterThan(50);
+    expect(pixelStats.rightInk).toBeGreaterThan(50);
   }
 
-  // JSON export -> import round-trip
+  // JSON export -> import round-trip + reject malformed import without replacing current pair
   const jsonDlPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'تصدير مشروع JSON' }).click();
   const jsonDl = await jsonDlPromise;
@@ -325,6 +365,12 @@ test('10: tatweel preservation, live guides, PNG export (3 modes), failure after
   await expect(page.locator('#proof-b svg')).toHaveAttribute('aria-label', /تغيير مؤقت/);
 
   await page.getByRole('tab', { name: /الحفظ والتصدير|Save & Export/ }).click();
+  const badJsonPath = testInfo.outputPath('invalid-mode-only.json');
+  writeFileSync(badJsonPath, JSON.stringify({ format: 'orbit-project', version: 1, pair: { a: { mode: 'ar' }, b: { mode: 'ar' }, critique: '' } }));
+  await page.locator('.studio-export-actions input[type="file"]').setInputFiles(badJsonPath);
+  await expect(page.locator('.studio-feedback.is-error')).toBeVisible();
+  await expect(page.locator('#proof-b svg')).toHaveAttribute('aria-label', /تغيير مؤقت/);
+
   await page.locator('.studio-export-actions input[type="file"]').setInputFiles(jsonPath);
   await expect(page.getByRole('status').first()).toContainText(/تم استيراد ملف JSON/);
   await expect(page.locator('#proof-b svg')).toHaveAttribute('aria-label', /مـرحبا/);

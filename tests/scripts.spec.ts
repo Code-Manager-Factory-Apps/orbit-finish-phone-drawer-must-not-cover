@@ -43,10 +43,13 @@ test('mobile drawer opens, closes with Escape, and returns focus', async ({ page
   await page.goto('/lab');
   const open = page.getByRole('button', { name: /Controls|أدوات التحرير/ });
   await open.click();
-  await expect(page.getByRole('dialog')).toBeVisible();
+  const panel = page.getByRole('region', { name: /Controls|أدوات التحرير/ });
+  await expect(panel).toBeVisible();
+  await expect(panel).not.toHaveAttribute('aria-modal', 'true');
+  await expect(panel.locator(':focus')).toHaveCount(1);
   await expect(page.locator('.mobile-dock')).toBeHidden();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(panel).toHaveCount(0);
   await expect(page.locator('.mobile-dock')).toBeVisible();
   await expect(open).toBeFocused();
   await expect(page.locator('body')).toHaveJSProperty('scrollWidth', await page.locator('body').evaluate((el) => el.clientWidth));
